@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [{
+    "name": "Agent Coordinator",
+    "type": "extensionHost",
+    "request": "launch",
+    "args": ["--extensionDevelopmentPath=${workspaceFolder}", "${input:sessionProject}"]
+  }],
+  "inputs": [{
+    "id": "sessionProject",
+    "type": "promptString",
+    "description": "Project folder for the sessions being tested",
+    "default": ""
+  }]
+}

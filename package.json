@@ -1,0 +1,288 @@
+{
+  "name": "vscode-agent-coordinator",
+  "displayName": "Agent Coordinator",
+  "description": "Monitor Claude Code and Codex sessions and hand off tasks between agents.",
+  "publisher": "local-dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anjlab/vscode-agent-coordinator.git"
+  },
+  "homepage": "https://github.com/anjlab/vscode-agent-coordinator#readme",
+  "bugs": {
+    "url": "https://github.com/anjlab/vscode-agent-coordinator/issues"
+  },
+  "version": "0.1.6",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test discovery.test.js open-session.test.js unread.test.js handoff.test.js visible-session.test.js hidden-sessions.test.js",
+    "inventory": "node discovery.js"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "agentCoordinator",
+          "title": "Agent Coordinator",
+          "icon": "activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "agentCoordinator": [
+        {
+          "id": "agentCoordinator.sessions",
+          "name": "Sessions",
+          "type": "webview"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Agent Coordinator",
+      "properties": {
+        "agentCoordinator.historyHours": {
+          "type": "number",
+          "default": 12,
+          "minimum": 0,
+          "description": "Show unloaded sessions active within this many hours. Set to 0 to show only live sessions."
+        },
+        "agentCoordinator.claudePath": {
+          "type": "string",
+          "default": "claude",
+          "description": "Claude Code CLI executable name or absolute path."
+        },
+        "agentCoordinator.codexPath": {
+          "type": "string",
+          "default": "codex",
+          "description": "Codex CLI executable name or absolute path."
+        },
+        "agentCoordinator.claudeModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "description": "Model identifiers suggested for Claude handoffs. A custom model can also be entered."
+        },
+        "agentCoordinator.codexModels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Model identifiers suggested for Codex handoffs. When empty, use the local Codex model cache."
+        },
+        "agentCoordinator.showHiddenSessions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show hidden sessions in the session list so they can be unhidden."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "agentCoordinator.historyHours1",
+        "title": "1 hour",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours1.selected",
+        "title": "\u2713 1 hour",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours4",
+        "title": "4 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours4.selected",
+        "title": "\u2713 4 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours12",
+        "title": "12 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours12.selected",
+        "title": "\u2713 12 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours24",
+        "title": "24 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours24.selected",
+        "title": "\u2713 24 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours48",
+        "title": "48 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.historyHours48.selected",
+        "title": "\u2713 48 hours",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.toggleHiddenSessions",
+        "title": "Show Hidden Sessions",
+        "category": "Agent Coordinator"
+      },
+      {
+        "command": "agentCoordinator.toggleHiddenSessions.selected",
+        "title": "\u2713 Show Hidden Sessions",
+        "category": "Agent Coordinator"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "submenu": "agentCoordinator.historyPeriod",
+          "when": "view == agentCoordinator.sessions",
+          "group": "settings"
+        },
+        {
+          "command": "agentCoordinator.toggleHiddenSessions",
+          "when": "view == agentCoordinator.sessions && !config.agentCoordinator.showHiddenSessions",
+          "group": "settings@2"
+        },
+        {
+          "command": "agentCoordinator.toggleHiddenSessions.selected",
+          "when": "view == agentCoordinator.sessions && config.agentCoordinator.showHiddenSessions",
+          "group": "settings@2"
+        }
+      ],
+      "agentCoordinator.historyPeriod": [
+        {
+          "command": "agentCoordinator.historyHours1",
+          "group": "period@0",
+          "when": "agentCoordinator.historyHours != '1'"
+        },
+        {
+          "command": "agentCoordinator.historyHours1.selected",
+          "group": "period@0",
+          "when": "agentCoordinator.historyHours == '1'"
+        },
+        {
+          "command": "agentCoordinator.historyHours4",
+          "group": "period@1",
+          "when": "agentCoordinator.historyHours != '4'"
+        },
+        {
+          "command": "agentCoordinator.historyHours4.selected",
+          "group": "period@1",
+          "when": "agentCoordinator.historyHours == '4'"
+        },
+        {
+          "command": "agentCoordinator.historyHours12",
+          "group": "period@2",
+          "when": "agentCoordinator.historyHours != '12'"
+        },
+        {
+          "command": "agentCoordinator.historyHours12.selected",
+          "group": "period@2",
+          "when": "agentCoordinator.historyHours == '12'"
+        },
+        {
+          "command": "agentCoordinator.historyHours24",
+          "group": "period@3",
+          "when": "agentCoordinator.historyHours != '24'"
+        },
+        {
+          "command": "agentCoordinator.historyHours24.selected",
+          "group": "period@3",
+          "when": "agentCoordinator.historyHours == '24'"
+        },
+        {
+          "command": "agentCoordinator.historyHours48",
+          "group": "period@4",
+          "when": "agentCoordinator.historyHours != '48'"
+        },
+        {
+          "command": "agentCoordinator.historyHours48.selected",
+          "group": "period@4",
+          "when": "agentCoordinator.historyHours == '48'"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "agentCoordinator.historyHours1",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours1.selected",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours4",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours4.selected",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours12",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours12.selected",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours24",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours24.selected",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours48",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.historyHours48.selected",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.toggleHiddenSessions",
+          "when": "false"
+        },
+        {
+          "command": "agentCoordinator.toggleHiddenSessions.selected",
+          "when": "false"
+        }
+      ]
+    },
+    "submenus": [
+      {
+        "id": "agentCoordinator.historyPeriod",
+        "label": "History Period"
+      }
+    ]
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "icon": "icons/extension.png"
+}
