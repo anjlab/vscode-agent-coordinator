@@ -6,6 +6,7 @@ One VS Code sidebar for Claude Code and Codex sessions. See which agents are wor
 
 - Discover live sessions and recent saved conversations from local Claude Code and Codex data.
 - Open an existing conversation by clicking its row.
+- Start a new Claude or Codex chat with the **+** button beside its name; the native sidebar opens and receives focus. Provider badges show the number of sessions currently listed.
 - See the session title, status, project, and model when available.
 - Track sessions with colored provider icons and an attention badge.
 - Hide individual sessions and restore them through **Show Hidden Sessions**.
@@ -34,7 +35,7 @@ Agent Coordinator is distributed as a `.vsix` package through [GitHub Releases](
 Alternatively, if the `code` shell command is installed:
 
 ```sh
-code --install-extension ./agent-coordinator-0.1.6.vsix --force
+code --install-extension ./agent-coordinator-0.1.7.vsix --force
 ```
 
 To update, install the newer VSIX the same way, then run **Developer: Reload Window**.
@@ -125,7 +126,7 @@ Build a distributable VSIX with the VS Code extension packager:
 mkdir -p dist
 npx --yes --package @vscode/vsce@4.1.1 vsce package \
   --allow-missing-repository --skip-license \
-  --out dist/agent-coordinator-0.1.6.vsix
+  --out dist/agent-coordinator-0.1.7.vsix
 ```
 
 The resulting file can be shared and installed using **Install from VSIX…**.
@@ -141,8 +142,8 @@ To publish a release after the changes have been reviewed and committed:
 3. Create and push a matching tag, for example:
 
    ```sh
-   git tag v0.1.6
-   git push origin v0.1.6
+   git tag v0.1.7
+   git push origin v0.1.7
    ```
 
 4. Wait for **Release VSIX** in the repository's **Actions** tab, then check the release assets.

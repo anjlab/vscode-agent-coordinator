@@ -35,7 +35,14 @@ function viewData(rows, message, webview, extensionUri) {
     const color = sessionColor(row);
     return { ...row, icon: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'icons', row.agent.toLowerCase() + '-' + color + '.svg')).toString() };
   });
-  return { type: 'sessions', items: sessionItems(withIcons), message };
+  return { type: 'sessions', items: sessionItems(withIcons), agents: agentSummary(rows), message };
+}
+
+function agentSummary(rows) {
+  return ['Claude', 'Codex'].map(agent => `<div class="agent-summary">
+    <button class="new-session" data-action="newSession" data-agent="${agent}" aria-label="New ${agent} session" title="Create and focus a new ${agent} session"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+    <span>${agent}</span><span class="count-badge" aria-label="${agent} sessions">${rows.filter(row => row.agent === agent).length}</span>
+  </div>`).join('');
 }
 
 function sessionHtml(webview, standalone = false) {
@@ -43,6 +50,13 @@ function sessionHtml(webview, standalone = false) {
 body { margin: 0; padding: 0; background: var(--vscode-sideBar-background); color: var(--vscode-sideBar-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
 * { box-sizing: border-box; }
 .summary { padding: 10px 12px; white-space: pre-line; color: var(--vscode-descriptionForeground); }
+.summary:empty { display: none; }
+.agents { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 10px 12px; color: var(--vscode-descriptionForeground); }
+.agent-summary { display: flex; align-items: center; gap: 6px; }
+.count-badge { min-width: 18px; padding: 2px 6px; border-radius: 10px; text-align: center; font-size: 11px; line-height: 14px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.new-session { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 4px; background: transparent; padding: 4px; }
+.new-session:hover { background: var(--vscode-toolbar-hoverBackground); }
+.new-session svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 button, input, select, textarea { font: inherit; }
 button { color: inherit; cursor: pointer; }
 button:focus-visible, input:focus, select:focus, textarea:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
@@ -80,10 +94,10 @@ textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
 .notice { color: var(--vscode-descriptionForeground); margin: 10px 0; }
 [hidden] { display: none; }
 .handoff-page { background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); }
-.handoff-page #summary, .handoff-page #sessions { display: none; }
+.handoff-page #summary, .handoff-page #sessions, .handoff-page #agents { display: none; }
 .handoff-page .drawer { max-width: 760px; margin: 0 auto; padding: 24px; border: 0; }
 </style></head><body class="${standalone ? 'handoff-page' : 'sessions-page'}">
-<div class="summary" id="summary"></div><div id="sessions"></div>
+<div class="agents" id="agents" aria-label="Agents">${standalone ? '' : agentSummary([])}</div><div class="summary" id="summary"></div><div id="sessions"></div>
 <section class="drawer" id="drawer" ${standalone ? '' : 'hidden'} aria-label="Hand off session">
 <div class="drawer-header">Hand off session<button class="close" id="close" aria-label="Close handoff">×</button></div>
 <div class="source-name" id="source-name"></div>
@@ -105,6 +119,12 @@ textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
 const api = acquireVsCodeApi();
 const standalone = ${standalone};
 const get = id => document.getElementById(id);
+const creatingSessions = new Set();
+function updateNewSessionButtons() {
+  document.querySelectorAll('button[data-action="newSession"]').forEach(button => {
+    button.disabled = creatingSessions.has(button.dataset.agent);
+  });
+}
 let sourceKey;
 let draftId;
 let requestId = 0;
@@ -141,6 +161,14 @@ function prepare() {
 document.addEventListener('click', event => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
+  if (button.dataset.action === 'newSession') {
+    const agent = button.dataset.agent;
+    if (creatingSessions.has(agent)) return;
+    creatingSessions.add(agent);
+    updateNewSessionButtons();
+    api.postMessage({ type: 'newSession', agent });
+    return;
+  }
   if (button.dataset.action === 'handoff') {
     if (starting) return;
     api.postMessage({ type: 'openHandoff', key: button.dataset.key });
@@ -148,7 +176,8 @@ document.addEventListener('click', event => {
 });
 window.addEventListener('message', event => {
   const data = event.data;
-  if (data.type === 'sessions') { get('sessions').innerHTML = data.items; get('summary').textContent = data.message; }
+  if (data.type === 'sessions') { get('sessions').innerHTML = data.items; get('agents').innerHTML = data.agents; get('summary').textContent = data.message; updateNewSessionButtons(); }
+  if (data.type === 'sessionCreated') { creatingSessions.delete(data.agent); updateNewSessionButtons(); }
   if (data.type === 'handoffDefaults' && standalone) {
     sourceKey = data.key;
     get('source-name').textContent = data.title + (data.sourceModel ? ' · ' + data.sourceModel : '');
@@ -197,4 +226,4 @@ api.postMessage({ type: 'ready' });
 </script></body></html>`;
 }
 
-module.exports = { sessionHtml, viewData, sessionItems };
+module.exports = { sessionHtml, viewData, sessionItems, agentSummary };

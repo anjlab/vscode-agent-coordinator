@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const providers = require('./discovery');
-const { openSession, resumePendingSession } = require('./open-session');
+const { openSession, resumePendingSession, newSession } = require('./open-session');
 const { displaySession, restoreMarks, saveRead, attentionBadge } = require('./unread');
 const { workspaceState, visibleClaudeSessions, acknowledgeVisible } = require('./visible-session');
 const { hiddenKey, revealActiveSessions } = require('./hidden-sessions');
@@ -17,6 +17,7 @@ function activate(context) {
   let message = '';
   let lastData;
   const drafts = new Map();
+  const creatingSessions = new Set();
   const handoffPanels = new Map();
   let rows = [];
   let stopped = false;
@@ -49,6 +50,18 @@ function activate(context) {
       return;
     }
     try {
+      if (data.type === 'newSession' && !binding && ['Claude', 'Codex'].includes(data.agent)) {
+        if (creatingSessions.has(data.agent)) return;
+        creatingSessions.add(data.agent);
+        try {
+          await newSession(vscode, data.agent);
+          void refresh();
+        } finally {
+          creatingSessions.delete(data.agent);
+          await resolved.webview.postMessage({ type: 'sessionCreated', agent: data.agent });
+        }
+        return;
+      }
       if (data.type === 'open' && row) await vscode.commands.executeCommand('agentCoordinator.openSession', row);
       if (data.type === 'source' && row?.source) await openSession(vscode, row.source, context);
       if (data.type === 'stop' && row?.managedId) handoffs.stop(row.managedId);
@@ -150,9 +163,8 @@ function activate(context) {
       view.badge = attentionBadge(rows);
       const showHidden = vscode.workspace.getConfiguration('agentCoordinator').get('showHiddenSessions', false);
       const visibleRows = showHidden ? rows : rows.filter(row => !row.hidden);
-      const counts = ['Claude', 'Codex'].map(agent => agent + ' ' + visibleRows.filter(row => row.agent === agent).length).join(' · ');
       const unknown = visibleRows.filter(row => row.state === 'Unknown').length;
-      const summary = [counts, unknown ? unknown + ' sessions have unknown status.' : '', message].filter(Boolean).join('\n');
+      const summary = [unknown ? unknown + ' sessions have unknown status.' : '', message].filter(Boolean).join('\n');
       const data = viewData(visibleRows, summary, view.webview, context.extensionUri);
       const serialized = JSON.stringify(data);
       if (serialized !== lastData) {

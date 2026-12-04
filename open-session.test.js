@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { openSession, resumePendingSession } = require('./open-session');
+const { openSession, resumePendingSession, newSession } = require('./open-session');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -24,6 +24,27 @@ test('Claude selects sidebar before opening the requested session', async () => 
     ['claude-vscode.sidebar.open'],
     ['claude-vscode.editor.open', 'session-one', undefined, undefined, undefined, undefined, { programmatic: 'honor-preferred-location' }]
   ]);
+});
+test('new Claude session focuses the sidebar and opens an empty conversation without a saved session ID', async () => {
+  const vscode = client();
+  await newSession(vscode, 'Claude');
+  assert.deepEqual(vscode.calls, [
+    ['activate', 'Anthropic.claude-code'],
+    ['claude-vscode.sidebar.open'],
+    ['claude-vscode.editor.open', undefined, '', undefined, undefined, undefined, { programmatic: 'honor-preferred-location' }]
+  ]);
+});
+test('new Codex session uses the native command that opens and focuses a new sidebar chat', async () => {
+  const vscode = client();
+  await newSession(vscode, 'Codex');
+  assert.deepEqual(vscode.calls, [['activate', 'openai.chatgpt'], ['chatgpt.newChat']]);
+});
+test('creating sessions rejects unknown agents and missing extensions', async () => {
+  const vscode = client();
+  await assert.rejects(newSession(vscode, 'Other'), /Unknown agent/);
+  assert.deepEqual(vscode.calls, []);
+  await assert.rejects(newSession(client(false), 'Claude'), /Install Claude Code/);
+  await assert.rejects(newSession(client(false), 'Codex'), /Install Codex/);
 });
 test('a different project opens its folder and resumes the same session after reload', async t => {
   const storage = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-open-test-'));

@@ -3,6 +3,21 @@ const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const pendingKey = 'pendingClaudeSession';
 
+async function newSession(vscode, agent) {
+  if (!['Claude', 'Codex'].includes(agent)) throw new Error('Unknown agent.');
+  const extensionId = agent === 'Claude' ? 'Anthropic.claude-code' : 'openai.chatgpt';
+  const extension = vscode.extensions.getExtension(extensionId);
+  if (!extension) throw new Error('Install ' + (agent === 'Claude' ? 'Claude Code' : 'Codex') + ' in this VS Code window to create a session.');
+  await extension.activate();
+  if (agent === 'Claude') {
+    await vscode.commands.executeCommand('claude-vscode.sidebar.open');
+    await vscode.commands.executeCommand('claude-vscode.editor.open', undefined, '',
+      undefined, undefined, undefined, { programmatic: 'honor-preferred-location' });
+  } else {
+    await vscode.commands.executeCommand('chatgpt.newChat');
+  }
+}
+
 async function sameFolder(first, second) {
   if (!first || !second) return false;
   const resolved = await Promise.all([first, second].map(folder => fs.realpath(folder).catch(() => path.resolve(folder))));
@@ -64,4 +79,4 @@ async function resumePendingSession(vscode, context) {
   await openSession(vscode, pending.session, context);
 }
 
-module.exports = { openSession, resumePendingSession, enterFolder };
+module.exports = { openSession, resumePendingSession, enterFolder, newSession };

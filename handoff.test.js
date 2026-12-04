@@ -111,6 +111,46 @@ test('webview script compiles and titles are escaped', () => {
   assert.ok(hidden.includes('class="session is-hidden"'));
   assert.ok(hidden.includes('aria-label="Unhide session"'));
   assert.ok(hidden.includes('data-action="toggleHidden"'));
+  const agents = module.exports.agentSummary([{ agent: 'Claude' }, { agent: 'Claude' }, { agent: 'Codex' }]);
+  assert.ok(agents.includes('aria-label="Claude sessions">2</span>'));
+  assert.ok(agents.includes('aria-label="Codex sessions">1</span>'));
+  assert.ok(agents.includes('data-action="newSession" data-agent="Claude"'));
+  assert.ok(agents.includes('data-action="newSession" data-agent="Codex"'));
+  assert.ok(module.exports.agentSummary([]).includes('aria-label="Codex sessions">0</span>'));
+});
+
+test('new session controls prevent repeat clicks during opening and recover after the host responds', () => {
+  const module = { exports: {} };
+  vm.runInNewContext(require('node:fs').readFileSync(path.join(__dirname, 'view.js'), 'utf8'), {
+    module, require: name => name === 'vscode' ? {} : require(name)
+  });
+  const html = module.exports.sessionHtml({ cspSource: 'webview' });
+  const handlers = {};
+  const elements = new Map();
+  const button = { dataset: { action: 'newSession', agent: 'Claude' }, disabled: false };
+  const calls = [];
+  vm.runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1], {
+    acquireVsCodeApi: () => ({ postMessage: message => calls.push(message) }),
+    document: {
+      addEventListener: (type, callback) => { handlers[type] = callback; },
+      querySelectorAll: () => [button],
+      getElementById: id => {
+        if (!elements.has(id)) elements.set(id, { addEventListener() {} });
+        return elements.get(id);
+      }
+    },
+    window: { addEventListener: (type, callback) => { handlers[type] = callback; } }
+  });
+  const click = () => handlers.click({ target: { closest: () => button } });
+  click(); click();
+  assert.equal(calls.filter(call => call.type === 'newSession').length, 1);
+  assert.equal(button.disabled, true);
+  handlers.message({ data: { type: 'sessions', agents: 'updated counts', items: '', message: '' } });
+  assert.equal(button.disabled, true);
+  handlers.message({ data: { type: 'sessionCreated', agent: 'Claude' } });
+  assert.equal(button.disabled, false);
+  click();
+  assert.equal(calls.filter(call => call.type === 'newSession').length, 2);
 });
 
 test('native handoffs prepare a Claude prompt and a Codex context attachment without starting CLI processes', async t => {
