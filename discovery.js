@@ -6,6 +6,10 @@ const run = require('node:util').promisify(execFile);
 const home = homedir();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
+function claudeProbe(cwd) {
+  return /(?:^|[\\/])CodexBar[\\/]ClaudeProbe(?:[\\/]|$)/i.test(cwd || '');
+}
+
 function live(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; }
@@ -24,7 +28,7 @@ async function claude(hours = 12) {
     let entry;
     try { entry = JSON.parse(await fs.readFile(path.join(dir, file), 'utf8')); }
     catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    if (!uuid.test(entry.sessionId) || !live(entry.pid)) continue;
+    if (!uuid.test(entry.sessionId) || !live(entry.pid) || claudeProbe(entry.cwd)) continue;
     if ((found.get(entry.sessionId)?.updatedAt ?? -1) > (entry.updatedAt ?? 0)) continue;
     const state = { busy: 'Running', idle: 'Idle' }[entry.status] || 'Unknown';
     found.set(entry.sessionId, { agent: 'Claude', id: entry.sessionId, title: entry.name, cwd: entry.cwd, state, updatedAt: entry.updatedAt || 0 });
@@ -34,7 +38,7 @@ async function claude(hours = 12) {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
-  const folders = entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
+  const folders = entries.filter(entry => entry.isDirectory() && !/(?:^|-)CodexBar-ClaudeProbe(?:-|$)/i.test(entry.name)).map(entry => entry.name);
   for (const row of found.values()) {
     const preferred = row.cwd?.replace(/[^a-zA-Z0-9]/g, '-');
     const candidates = [...new Set([preferred, ...folders].filter(Boolean))];
@@ -62,12 +66,12 @@ async function claude(hours = 12) {
       try {
         if ((await fs.stat(transcript)).mtimeMs < cutoff) continue;
         const info = await rolloutState(transcript);
-        if (info.internal || !info.updatedAt || info.updatedAt < cutoff) continue;
+        if (info.internal || claudeProbe(info.cwd) || claudeProbe(info.projectCwd) || !info.updatedAt || info.updatedAt < cutoff) continue;
         found.set(id, { agent: 'Claude', id, title: info.title, cwd: info.projectCwd || info.cwd, model: info.model, state: 'Idle', updatedAt: info.updatedAt, completion: info.completion, transcriptPath: transcript, handoffId: info.handoffId });
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
   }
-  return [...found.values()];
+  return [...found.values()].filter(row => !claudeProbe(row.cwd));
 }
 
 function runtimeFiles(output, root) {
@@ -82,6 +86,13 @@ function runtimeFiles(output, root) {
     if (uuid.test(id)) found.set(id, rollout ? file : found.get(id));
   }
   return found;
+}
+
+function agentOutput(content) {
+  const text = typeof content === 'string' ? content : Array.isArray(content)
+    ? content.map(part => typeof part === 'string' ? part : part.text || '').join('\n') : '';
+  // Codex emits this placeholder even when review failed before any model work.
+  return Boolean(text.trim() && text.trim() !== 'Review was interrupted. Please re-run /review and wait for it to complete.');
 }
 
 function readEvents(text, session) {
@@ -128,14 +139,26 @@ function readEvents(text, session) {
       session.cwd = p.cwd;
     }
     if (event.type === 'response_item' && p) {
+      if (p.type === 'message' ? p.role === 'assistant' && agentOutput(p.content)
+        : p.type !== undefined) session.hasWork = true;
       if (p.type === 'function_call' && p.name === 'request_user_input') session.requests[p.call_id] = 'Waiting for input';
       if (p.type === 'function_call_output') delete session.requests[p.call_id];
     }
     if (event.type !== 'event_msg' || !p) continue;
+    if (p.type === 'agent_message' && agentOutput(p.message)) session.hasWork = true;
+    if (p.type === 'agent_reasoning' && p.text) session.hasWork = true;
+    if (p.type === 'item_completed' && p.item) {
+      const item = p.item;
+      if (item.type === 'AgentMessage' ? agentOutput(item.content)
+        : item.type && !['UserMessage', 'EnteredReviewMode', 'ExitedReviewMode'].includes(item.type)) session.hasWork = true;
+    }
     if (p.type === 'user_message') session.title ||= p.message?.trim().slice(0, 120);
-    if (p.type === 'task_started') { session.state = 'Running'; session.requests = {}; }
+    if (p.type === 'task_started') { session.state = 'Running'; session.requests = {}; session.failedWithoutWork = false; }
     if (p.type === 'turn_aborted' || p.type === 'task_complete') { session.state = 'Idle'; session.requests = {}; }
-    if (p.type === 'task_complete') session.completion = event.timestamp || p.turn_id;
+    if (p.type === 'task_complete') {
+      session.completion = event.timestamp || p.turn_id;
+      session.failedWithoutWork = Boolean(p.error && !session.hasWork);
+    }
   }
   return session;
 }
@@ -206,7 +229,7 @@ async function codex(hours = 12) {
     const active = liveIds.has(id);
     const updatedAt = info.updatedAt || (meta?.updated_at || 0) * 1000;
     if (!active && updatedAt < cutoff) continue;
-    if (!info.internal) sessions.push({
+    if (!info.internal && !info.failedWithoutWork) sessions.push({
       agent: 'Codex', id, title: meta?.title || info.title, cwd: info.cwd || meta?.cwd,
       model: info.model || meta?.model,
       transcriptPath: file, handoffId: meta?.handoff_tag?.match(/^\[Agent Coordinator handoff ([a-f0-9-]+)\]/)?.[1],

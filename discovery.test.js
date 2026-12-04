@@ -41,6 +41,34 @@ test('Codex excludes lock-only entries but retains sessions backed by metadata o
   assert.equal(rows.some(row => row.id === ids[0]), false);
   assert.equal(rows.find(row => row.id === ids[1]).title, 'Saved chat');
   assert.equal(rows.find(row => row.id === ids[2]).state, 'Running');
+  await fs.appendFile(transcript, JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', error: { message: 'Model unavailable' } } }) + '\n');
+  assert.equal((await module.exports.codex(0)).some(row => row.id === ids[2]), false);
+  await fs.appendFile(transcript, JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }) + '\n');
+  assert.equal((await module.exports.codex(0)).find(row => row.id === ids[2]).state, 'Running');
+});
+test('failed startup ignores synthetic review output but preserves sessions with actual work', () => {
+  const event = payload => JSON.stringify({ type: 'event_msg', payload });
+  const failedReview = readEvents([
+    event({ type: 'task_started' }),
+    event({ type: 'item_completed', item: { type: 'EnteredReviewMode' } }),
+    event({ type: 'item_completed', item: { type: 'UserMessage', content: [] } }),
+    event({ type: 'item_completed', item: { type: 'ExitedReviewMode' } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Review was interrupted. Please re-run /review and wait for it to complete.' }] } }),
+    event({ type: 'task_complete', error: { message: 'Model unavailable' } })
+  ].join('\n'), {});
+  assert.equal(failedReview.failedWithoutWork, true);
+  for (const work of [
+    event({ type: 'item_completed', item: { type: 'CommandExecution' } }),
+    event({ type: 'item_completed', item: { type: 'Reasoning' } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'function_call', name: 'exec_command' } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'I found an issue.' }] } })
+  ]) {
+    const row = readEvents([event({ type: 'task_started' }), work, event({ type: 'task_complete', error: { message: 'Later failure' } })].join('\n'), {});
+    assert.equal(row.failedWithoutWork, false);
+    readEvents([event({ type: 'task_started' }), event({ type: 'task_complete', error: { message: 'Retry failure' } })].join('\n'), row);
+    assert.equal(row.failedWithoutWork, false);
+  }
+  assert.equal(readEvents(event({ type: 'task_complete' }), {}).failedWithoutWork, false);
 });
 test('a later turn can start after completion and then be aborted', () => {
   const row = {};
@@ -119,6 +147,31 @@ test('Claude history works without a live registry and excludes old and internal
     const disabled = JSON.parse((await execute(process.execPath, ['-e', script, '0'], options)).stdout);
     assert.deepEqual(disabled, []);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('Claude excludes CodexBar probes from live discovery and history without hiding projects named ClaudeProbe', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-probe-test-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const ids = ['11111111-2222-3333-4444-555555555551', '11111111-2222-3333-4444-555555555552', '11111111-2222-3333-4444-555555555553'];
+  const probeCwd = '/Users/test/Library/Application Support/CodexBar/ClaudeProbe';
+  await fs.mkdir(path.join(dir, 'sessions'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'sessions', ids[0] + '.json'), JSON.stringify({
+    sessionId: ids[0], pid: process.pid, cwd: probeCwd, name: 'ClaudeProbe', status: 'busy'
+  }));
+  for (const [index, cwd] of [probeCwd, probeCwd + '/nested', '/Users/test/Work/ClaudeProbe'].entries()) {
+    const project = path.join(dir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+    await fs.mkdir(project, { recursive: true });
+    await fs.writeFile(path.join(project, ids[index] + '.jsonl'), JSON.stringify({
+      type: 'user', cwd, timestamp: new Date().toISOString(), message: { content: index === 2 ? 'My project' : '/usage' }
+    }) + '\n');
+  }
+  const execute = require('node:util').promisify(require('node:child_process').execFile);
+  const script = "require('./discovery').claude(Number(process.argv[1])).then(rows => process.stdout.write(JSON.stringify(rows)))";
+  const options = { cwd: __dirname, env: { ...process.env, CLAUDE_CONFIG_DIR: dir } };
+  const liveOnly = JSON.parse((await execute(process.execPath, ['-e', script, '0'], options)).stdout);
+  assert.deepEqual(liveOnly, []);
+  const history = JSON.parse((await execute(process.execPath, ['-e', script, '48'], options)).stdout);
+  assert.deepEqual(history.map(row => row.id), [ids[2]]);
 });
 
 test('Claude resolves history from its storage project even after the working directory changes', async () => {
