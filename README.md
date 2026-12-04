@@ -35,7 +35,7 @@ Agent Coordinator is distributed as a `.vsix` package through [GitHub Releases](
 Alternatively, if the `code` shell command is installed:
 
 ```sh
-code --install-extension ./agent-coordinator-0.1.7.vsix --force
+code --install-extension ./agent-coordinator-0.1.8.vsix --force
 ```
 
 To update, install the newer VSIX the same way, then run **Developer: Reload Window**.
@@ -99,7 +99,7 @@ Session discovery reads Claude data from `~/.claude` and Codex data from `~/.cod
 
 Discovery and context preparation run locally. Sending a handoff through a native extension or CLI passes the selected context to that provider. Review the context preview before sending sensitive project material.
 
-The extension depends on local transcript formats, native extension commands, and some saved VS Code UI state. Provider or VS Code updates can affect discovery, conversation opening, and automatic read detection. An unknown status means there is not enough saved information to determine the session's state. Internal Codex subagents and Claude sidechain transcripts are excluded from the list.
+The extension depends on local transcript formats, native extension commands, and some saved VS Code UI state. Provider or VS Code updates can affect discovery, conversation opening, and automatic read detection. An unknown status means there is not enough saved information to determine the session's state. Internal Codex subagents, Claude sidechain transcripts, and Codex lock-only entries without saved conversation data are excluded from the list and session counts.
 
 ## Troubleshooting
 
@@ -126,7 +126,7 @@ Build a distributable VSIX with the VS Code extension packager:
 mkdir -p dist
 npx --yes --package @vscode/vsce@4.1.1 vsce package \
   --allow-missing-repository --skip-license \
-  --out dist/agent-coordinator-0.1.7.vsix
+  --out dist/agent-coordinator-0.1.8.vsix
 ```
 
 The resulting file can be shared and installed using **Install from VSIX…**.
@@ -142,8 +142,8 @@ To publish a release after the changes have been reviewed and committed:
 3. Create and push a matching tag, for example:
 
    ```sh
-   git tag v0.1.7
-   git push origin v0.1.7
+   git tag v0.1.8
+   git push origin v0.1.8
    ```
 
 4. Wait for **Release VSIX** in the repository's **Actions** tab, then check the release assets.

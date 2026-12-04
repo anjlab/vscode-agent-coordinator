@@ -11,7 +11,7 @@
   "bugs": {
     "url": "https://github.com/anjlab/vscode-agent-coordinator/issues"
   },
-  "version": "0.1.7",
+  "version": "0.1.8",
   "engines": {
     "vscode": "^1.96.0"
   },

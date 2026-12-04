@@ -11,6 +11,37 @@ test('merge open writer and rollout descriptors by ID', () => {
   const lines = ['n' + file, 'n/home/thread-writer-locks/' + id + '.lock', 'n/elsewhere/' + id + '.lock'];
   assert.deepEqual([...runtimeFiles(lines.join('\n'), '/home')], [[id, file]]);
 });
+test('Codex excludes lock-only entries but retains sessions backed by metadata or a transcript', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'codex-lock-test-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const ids = ['11111111-2222-3333-4444-555555555551', '11111111-2222-3333-4444-555555555552', '11111111-2222-3333-4444-555555555553'];
+  const transcript = path.join(dir, 'sessions', 'rollout-time-' + ids[2] + '.jsonl');
+  await fs.mkdir(path.dirname(transcript));
+  await fs.writeFile(transcript, JSON.stringify({ type: 'event_msg', timestamp: new Date().toISOString(), payload: { type: 'task_started' } }) + '\n');
+  const child = require('node:child_process');
+  const execute = require('node:util').promisify(child.execFile);
+  await execute('/usr/bin/sqlite3', [path.join(dir, 'state_5.sqlite'), `
+    CREATE TABLE threads (id TEXT, title TEXT, cwd TEXT, source TEXT, model TEXT, rollout_path TEXT, updated_at INTEGER, first_user_message TEXT, archived INTEGER);
+    INSERT INTO threads VALUES ('${ids[1]}', 'Saved chat', '/project', 'vscode', 'model', NULL, 0, '', 0);
+  `]);
+  const output = [...ids.map(id => 'n' + path.join(dir, 'thread-writer-locks', id + '.lock')), 'n' + transcript].join('\n');
+  const module = { exports: {} };
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(path.join(__dirname, 'discovery.js'), 'utf8'), {
+    module, Buffer, console, process: { env: { CODEX_HOME: dir } },
+    require: name => name === 'node:child_process' ? {
+      execFile: (file, args, ...rest) => {
+        const callback = rest.pop();
+        if (file === '/usr/sbin/lsof') return callback(null, { stdout: output, stderr: '' });
+        return child.execFile(file, args, rest[0] || {}, (error, stdout, stderr) => callback(error, { stdout, stderr }));
+      }
+    } : require(name)
+  });
+  const rows = await module.exports.codex(0);
+  assert.equal(rows.length, 2);
+  assert.equal(rows.some(row => row.id === ids[0]), false);
+  assert.equal(rows.find(row => row.id === ids[1]).title, 'Saved chat');
+  assert.equal(rows.find(row => row.id === ids[2]).state, 'Running');
+});
 test('a later turn can start after completion and then be aborted', () => {
   const row = {};
   for (const [type, status] of [['task_started','Running'], ['task_complete','Idle'], ['task_started','Running'], ['turn_aborted','Idle']]) {

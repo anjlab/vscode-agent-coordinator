@@ -194,6 +194,7 @@ async function codex(hours = 12) {
   const used = new Set();
   for (const [id, openFile] of files) {
     const meta = metadata.get(id);
+    if (!meta && !openFile) continue;
     if (meta?.source?.includes('"subagent"')) continue;
     const file = openFile || meta?.rollout_path;
     let info = {};
@@ -209,8 +210,7 @@ async function codex(hours = 12) {
       agent: 'Codex', id, title: meta?.title || info.title, cwd: info.cwd || meta?.cwd,
       model: info.model || meta?.model,
       transcriptPath: file, handoffId: meta?.handoff_tag?.match(/^\[Agent Coordinator handoff ([a-f0-9-]+)\]/)?.[1],
-      state: active ? info.state || 'Unknown' : 'Idle', updatedAt, completion: info.completion, ...(active ? pendingState(info) : {}),
-      evidence: !meta && !openFile ? 'Runtime lock only. Saved conversation metadata is unavailable.' : undefined
+      state: active ? info.state || 'Unknown' : 'Idle', updatedAt, completion: info.completion, ...(active ? pendingState(info) : {})
     });
   }
   for (const file of cache.keys()) if (file.startsWith(path.join(root, 'sessions') + path.sep) && !used.has(file)) cache.delete(file);
